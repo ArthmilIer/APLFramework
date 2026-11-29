@@ -1,5 +1,7 @@
 # APLFramework.Common
 
+### 需要注意，目前相关工具链与Editor脚本等并未上传，还在整理中，整理完成后会一并上传，不需要使用者自己额外编写相关工具
+
 面向 Unity 项目的 C# 通用框架代码，提供资源与配置加载、UI 生命周期管理、集中式更新、事件分发、对象池和若干基础组件。
 
 本仓库包含框架源码、使用说明及 MIT License。当前源码来自 `AIAgentDemo` 的 `Assets/Scripts/ZCommon`；它不是一份已经发布到 UPM 的独立 Unity Package，也不包含示例项目中的 `Assets/Editor` AssetBundle 构建器、游戏业务代码或完整配置生成工具。
