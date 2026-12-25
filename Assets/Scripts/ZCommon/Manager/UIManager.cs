@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using APLFramework.Common.Assets;
 using APLFramework.Common.Define;
 using APLFramework.Common.UI;
 using APLFramework.Common.Utils;
@@ -25,7 +24,6 @@ namespace APLFramework.Common.Manager
             public readonly SharedTask<BaseUI> Completion = new();
         }
 
-        private readonly Dictionary<string, GameObject> prefabs = new();
         private readonly Dictionary<Type, BaseUI> instances = new();
         private readonly Dictionary<Type, long> requests = new();
         private readonly Dictionary<Type, PendingCreation> creations = new();
@@ -43,6 +41,11 @@ namespace APLFramework.Common.Manager
 
         private void EnsureEventSystem()
         {
+            if (root == null)
+            {
+                return;
+            }
+
             foreach (var system in Object.FindObjectsOfType<EventSystem>())
             {
                 if (system != ownedEventSystem && system.isActiveAndEnabled)
@@ -86,7 +89,7 @@ namespace APLFramework.Common.Manager
                 {
                     if (ui != null && ui.gameObject.activeSelf)
                     {
-                        ui.Close();
+                        ui.CloseImmediate();
                     }
                 }
                 catch (Exception error)
@@ -140,25 +143,6 @@ namespace APLFramework.Common.Manager
             return null;
         }
 
-        private GameObject Open(Type type, EnumSettings.UILayerSetting? layer, Scene scene)
-        {
-            BaseUI ui = GetCached(type);
-            if (ui == null)
-            {
-                if (!prefabs.TryGetValue(type.Name, out var prefab) || prefab.GetComponent(type) == null)
-                {
-                    Debug.LogError($"UI prefab missing or invalid: {type.FullName}");
-                    return null;
-                }
-                // 在失活父节点下创建，首次 OnEnable 前确定实际层级。
-                GameObject instance = Object.Instantiate(prefab, storage, false);
-                instance.SetActive(false);
-                ui = (BaseUI)instance.GetComponent(type);
-                instances[type] = ui;
-            }
-            return Show(ui, layer, scene);
-        }
-
         private GameObject Show(BaseUI ui, EnumSettings.UILayerSetting? layer, Scene scene)
         {
             owners[ui] = scene.handle;
@@ -179,13 +163,6 @@ namespace APLFramework.Common.Manager
             }
         }
 
-        private void OpenSync<T>(EnumSettings.UILayerSetting? layer) where T : BaseUI
-        {
-            Init();
-            requests[typeof(T)] = ++requestSequence;
-            Open(typeof(T), layer, SceneManager.GetActiveScene());
-        }
-
         private async UniTask<GameObject> OpenAsync<T>(EnumSettings.UILayerSetting? layer) where T : BaseUI
         {
             Init();
@@ -195,7 +172,7 @@ namespace APLFramework.Common.Manager
             Scene scene = SceneManager.GetActiveScene();
             // 缓存命中也延迟到下一帧，让同帧关闭和后续打开可以使旧请求失效。
             await UniTask.Yield();
-            if (!scene.isLoaded || requests[type] != version)
+            if (!IsCurrentRequest(type, version, scene))
             {
                 return null;
             }
@@ -216,7 +193,7 @@ namespace APLFramework.Common.Manager
 
                 ui = await pending.Completion.WaitAsync();
             }
-            if (ui == null || !scene.isLoaded || requests[type] != version)
+            if (ui == null || !IsCurrentRequest(type, version, scene))
             {
                 return null;
             }
@@ -230,7 +207,20 @@ namespace APLFramework.Common.Manager
             Exception error = null;
             try
             {
-                if (!prefabs.TryGetValue(type.Name, out var prefab) || prefab.GetComponent(type) == null)
+                var assets = AssetsManager.Instance;
+                await assets.InitAsync();
+                if (!IsCurrentCreation(type, pending))
+                {
+                    return;
+                }
+
+                GameObject prefab = await assets.LoadByFileNameAsync<GameObject>(CommonDefine.AssetBundleKey, type.Name + ".prefab");
+                if (!IsCurrentCreation(type, pending))
+                {
+                    return;
+                }
+
+                if (prefab == null || prefab.GetComponent(type) == null)
                 {
                     Debug.LogError($"UI prefab missing or invalid: {type.FullName}");
                     return;
@@ -240,7 +230,7 @@ namespace APLFramework.Common.Manager
                 await operation.ToUniTask();
                 instance = operation.Result[0];
                 instance.SetActive(false);
-                if (!pending.Scene.isLoaded || requests[type] != pending.Version || root == null)
+                if (!IsCurrentCreation(type, pending))
                 {
                     Object.Destroy(instance);
                     return;
@@ -259,7 +249,10 @@ namespace APLFramework.Common.Manager
             }
             finally
             {
-                creations.Remove(type);
+                if (creations.TryGetValue(type, out var current) && ReferenceEquals(current, pending))
+                {
+                    creations.Remove(type);
+                }
                 if (error != null)
                 {
                     pending.Completion.SetException(error);
@@ -270,6 +263,14 @@ namespace APLFramework.Common.Manager
                 }
             }
         }
+
+        private bool IsCurrentCreation(Type type, PendingCreation pending) =>
+            root != null && storage != null
+            && creations.TryGetValue(type, out var current) && ReferenceEquals(current, pending)
+            && IsCurrentRequest(type, pending.Version, pending.Scene);
+
+        private bool IsCurrentRequest(Type type, long version, Scene scene) =>
+            scene.isLoaded && requests.TryGetValue(type, out long current) && current == version;
 
         #endregion
 
@@ -315,14 +316,6 @@ namespace APLFramework.Common.Manager
                     scaler.matchWidthOrHeight = 1f;
                     canvases[layer] = canvas;
                     layers[layer] = new List<BaseUI>();
-                }
-                prefabs.Clear();
-                foreach (var prefab in AssetsLoader.LoadAll<GameObject>(CommonDefine.AssetBundleKey))
-                {
-                    if (prefab != null && prefab.GetComponent<BaseUI>() != null)
-                    {
-                        prefabs[prefab.name] = prefab;
-                    }
                 }
                 // 根节点和画布已就绪后再唤醒旧创建请求，避免等待者在 Init 中途重入。
                 foreach (var pending in creations.Values)
@@ -397,12 +390,12 @@ namespace APLFramework.Common.Manager
 
         public void OpenUI<T>() where T : BaseUI
         {
-            OpenSync<T>(null);
+            OpenAsync<T>(null).Forget();
         }
 
         public void OpenUI<T>(EnumSettings.UILayerSetting uiLayer) where T : BaseUI
         {
-            OpenSync<T>(uiLayer);
+            OpenAsync<T>(uiLayer).Forget();
         }
 
         public UniTask<GameObject> AsyncOpenUI<T>() where T : BaseUI
@@ -424,7 +417,7 @@ namespace APLFramework.Common.Manager
         {
             requests[typeof(T)] = ++requestSequence;
             var ui = GetCached(typeof(T));
-            if (ui != null && ui.gameObject.activeSelf)
+            if (ui != null && ui.gameObject.activeSelf && !ui.IsClosing)
             {
                 ui.Close();
             }

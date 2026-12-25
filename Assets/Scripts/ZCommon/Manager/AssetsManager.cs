@@ -26,6 +26,13 @@ namespace APLFramework.Common.Manager
         private bool initialized;
         private bool initializing;
         private SharedTask initializationOperation;
+        private BundleInitializationProgress bundleInitializationProgress;
+
+        /// <summary>
+        /// Startup resource progress in [0, 1]. Null while the manifest is being read
+        /// and the total number of bundle requests is still unknown.
+        /// </summary>
+        public float? InitializationProgress => initialized ? 1f : bundleInitializationProgress?.Value;
 
         // AssetPath(精确) -> ManifestEntry
         private readonly Dictionary<string, BundleManifestEntry> pathToEntry =
@@ -249,6 +256,7 @@ namespace APLFramework.Common.Manager
         {
             // 仅启动失败回滚使用，框架尚未就绪时还没有业务资源消费者。
             initialized = false;
+            bundleInitializationProgress = null;
             globalLoadGeneration++;
             loadingBundles.Clear();
             bundleGenerations.Clear();
@@ -300,6 +308,32 @@ namespace APLFramework.Common.Manager
             }
 
             return await LoadFromBundleAsync<T>(assetPath);
+        }
+
+        internal async UniTask<T> LoadByFileNameAsync<T>(string directoryPath, string fileName) where T : UnityEngine.Object
+        {
+            if (!initialized)
+            {
+                return null;
+            }
+
+            if (CurrentLoadMode == AssetsLoadMode.LocalAssets)
+            {
+#if UNITY_EDITOR
+                var name = Path.GetFileNameWithoutExtension(fileName);
+                foreach (string guid in AssetDatabase.FindAssets(name + " t:Prefab", new[] { directoryPath }))
+                {
+                    string path = AssetDatabase.GUIDToAssetPath(guid);
+                    if (string.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return AssetDatabase.LoadAssetAtPath<T>(path);
+                    }
+                }
+#endif
+                return null;
+            }
+
+            return await LoadByFileNameFromBundlesAsync<T>(directoryPath, fileName);
         }
 
         /// <summary>

@@ -1,10 +1,13 @@
 using APLFramework.Common.Assets;
+#if DOTWEEN
 using DG.Tweening;
+#endif
 using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
+using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -15,6 +18,7 @@ using Image = UnityEngine.UI.Image;
 namespace APLFramework.Common.Utils
 {
     public delegate bool TryParseValue<T>(string rawValue, out T value);
+    public delegate bool TryParseSpanValue<T>(ReadOnlySpan<char> rawValue, out T value);
 
     public static class UIUtils
     {
@@ -34,6 +38,125 @@ namespace APLFramework.Common.Utils
             return string.IsNullOrEmpty(s);
         }
 
+        public const float DefaultUIOpenDuration = 0.24f;
+        public const float DefaultUIOpenStartScale = 0.82f;
+        public const float DefaultUIOpenOvershoot = 1.45f;
+        public const float DefaultUICloseDuration = 0.16f;
+        public const float DefaultUICloseEndScale = 0.82f;
+        public const float DefaultUICloseOvershoot = 1.25f;
+
+#if DOTWEEN
+        /// <summary>通用 UI 打开弹跳动效（缩放弹入，不受 Time.timeScale 影响）。</summary>
+        public static Tween PlayUIOpenBounce(
+            Transform target,
+            float duration = DefaultUIOpenDuration,
+            float startScale = DefaultUIOpenStartScale,
+            float overshoot = DefaultUIOpenOvershoot,
+            Action onComplete = null)
+        {
+            if (target == null)
+            {
+                onComplete?.Invoke();
+                return null;
+            }
+
+            target.DOKill(false);
+            if (duration <= 0f)
+            {
+                target.localScale = Vector3.one;
+                onComplete?.Invoke();
+                return null;
+            }
+
+            target.localScale = Vector3.one * startScale;
+            Tween tween = target.DOScale(Vector3.one, duration)
+                .SetEase(Ease.OutBack, overshoot)
+                .SetUpdate(true)
+                .SetLink(target.gameObject, LinkBehaviour.KillOnDestroy);
+            if (onComplete != null)
+            {
+                tween.OnComplete(() => onComplete());
+            }
+
+            return tween;
+        }
+
+        /// <summary>通用 UI 关闭收缩动效（缩放收起，完成后恢复局部缩放并回调）。</summary>
+        public static Tween PlayUICloseShrink(
+            Transform target,
+            float duration = DefaultUICloseDuration,
+            float endScale = DefaultUICloseEndScale,
+            float overshoot = DefaultUICloseOvershoot,
+            Action onComplete = null)
+        {
+            if (target == null)
+            {
+                onComplete?.Invoke();
+                return null;
+            }
+
+            target.DOKill(false);
+            if (duration <= 0f)
+            {
+                target.localScale = Vector3.one;
+                onComplete?.Invoke();
+                return null;
+            }
+
+            Tween tween = target.DOScale(Vector3.one * endScale, duration)
+                .SetEase(Ease.InBack, overshoot)
+                .SetUpdate(true)
+                .SetLink(target.gameObject, LinkBehaviour.KillOnDestroy)
+                .OnComplete(() =>
+                {
+                    if (target != null)
+                    {
+                        target.localScale = Vector3.one;
+                    }
+
+                    onComplete?.Invoke();
+                });
+
+            return tween;
+        }
+#else
+        private const string DoTweenMissingWarning = "[APLFramework]: this function depends on DoTween";
+
+        /// <summary>无 DOTween 时的打开无效果降级逻辑：提示警告、重置缩放并回调。</summary>
+        public static void PlayUIOpenBounce(
+            Transform target,
+            float duration = DefaultUIOpenDuration,
+            float startScale = DefaultUIOpenStartScale,
+            float overshoot = DefaultUIOpenOvershoot,
+            Action onComplete = null)
+        {
+            ULogger.Instance?.LogWarning(DoTweenMissingWarning);
+            if (target != null)
+            {
+                target.localScale = Vector3.one;
+            }
+
+            onComplete?.Invoke();
+        }
+
+        /// <summary>无 DOTween 时的关闭无效果降级逻辑：提示警告、重置缩放并回调。</summary>
+        public static void PlayUICloseShrink(
+            Transform target,
+            float duration = DefaultUICloseDuration,
+            float endScale = DefaultUICloseEndScale,
+            float overshoot = DefaultUICloseOvershoot,
+            Action onComplete = null)
+        {
+            ULogger.Instance?.LogWarning(DoTweenMissingWarning);
+            if (target != null)
+            {
+                target.localScale = Vector3.one;
+            }
+
+            onComplete?.Invoke();
+        }
+#endif
+
         public static Button Scale(this Button button, float downScale = 0.9f, float normalScale = 1f, float duration = 0.08f)
         {
             if (button == null)
@@ -41,11 +164,16 @@ namespace APLFramework.Common.Utils
                 return null;
             }
 
+#if !DOTWEEN
+            ULogger.Instance?.LogWarning(DoTweenMissingWarning);
+            return button;
+#else
             EnsureRaycastTarget(button);
 
             ButtonScaleEffect btnEffect = button.gameObject.AddMissingComponentBack<ButtonScaleEffect>();
             btnEffect.Init(button, normalScale, downScale, duration);
             return button;
+#endif
         }
 
         private static void EnsureRaycastTarget(Button button)
@@ -210,6 +338,69 @@ namespace APLFramework.Common.Utils
             }
         }
 
+        /// <summary>按分隔符取指定位置的字符串切片，保留空项和末尾空项。</summary>
+        public static bool TryGetDelimitedItem(
+            ReadOnlySpan<char> source, char separator, int index, out ReadOnlySpan<char> item)
+        {
+            while (index > 0)
+            {
+                TakeDelimitedItem(ref source, separator, out bool hasMore);
+                if (!hasMore)
+                {
+                    item = default;
+                    return false;
+                }
+                index--;
+            }
+
+            if (index < 0)
+            {
+                item = default;
+                return false;
+            }
+
+            item = TakeDelimitedItem(ref source, separator, out _);
+            return true;
+        }
+
+        private static ReadOnlySpan<char> TakeDelimitedItem(
+            ref ReadOnlySpan<char> source, char separator, out bool hasMore)
+        {
+            int end = source.IndexOf(separator);
+            hasMore = end >= 0;
+            if (!hasMore)
+            {
+                return source;
+            }
+
+            ReadOnlySpan<char> item = source.Slice(0, end);
+            source = source.Slice(end + 1);
+            return item;
+        }
+
+        /// <summary>原地解析并写入调用方集合。复用容量和解析委托可避免稳态分配。</summary>
+        public static void DeserializeSetNoGC<T>(
+            string rawValue, ISet<T> target, TryParseSpanValue<T> tryParse,
+            char itemSeparator = '|', bool clearTarget = true)
+        {
+            if (target == null) throw new ArgumentNullException(nameof(target));
+            if (tryParse == null) throw new ArgumentNullException(nameof(tryParse));
+
+            if (clearTarget) target.Clear();
+            if (string.IsNullOrWhiteSpace(rawValue)) return;
+
+            ReadOnlySpan<char> remaining = rawValue.AsSpan();
+            bool hasMore;
+            do
+            {
+                ReadOnlySpan<char> item = TakeDelimitedItem(ref remaining, itemSeparator, out hasMore);
+                if (tryParse(item, out T value))
+                {
+                    target.Add(value);
+                }
+            } while (hasMore);
+        }
+
         public static void DeserializeSet<T>(
             string rawValue,
             ISet<T> target,
@@ -273,6 +464,62 @@ namespace APLFramework.Common.Utils
             }
 
             return string.Join(itemSeparator.ToString(), values);
+        }
+
+        /// <summary>将列表序列化并追加到调用方的缓冲区。格式化委托负责直接追加内容。</summary>
+        /// <remarks>分隔符仅写在本次追加的有效项之间。调用方可在下一次使用前清空缓冲区。</remarks>
+        public static void AppendSerializedValues<T>(
+            StringBuilder destination, IReadOnlyList<T> source, Action<StringBuilder, T> append,
+            char itemSeparator = '|', Predicate<T> include = null)
+        {
+            if (destination == null) throw new ArgumentNullException(nameof(destination));
+            if (source == null) return;
+            if (append == null) throw new ArgumentNullException(nameof(append));
+
+            bool hasValue = false;
+            for (int i = 0; i < source.Count; i++)
+            {
+                T item = source[i];
+                if (include != null && !include(item))
+                {
+                    continue;
+                }
+
+                if (hasValue)
+                {
+                    destination.Append(itemSeparator);
+                }
+                append(destination, item);
+                hasValue = true;
+            }
+        }
+
+        /// <summary>原地解析键值对并写入调用方字典。复用容量和解析委托可避免稳态分配。</summary>
+        public static void DeserializeDictionaryNoGC<TKey, TValue>(
+            string rawValue, IDictionary<TKey, TValue> target,
+            TryParseSpanValue<TKey> tryParseKey, TryParseSpanValue<TValue> tryParseValue,
+            char itemSeparator = '|', char pairSeparator = ':', bool clearTarget = true)
+        {
+            if (target == null) throw new ArgumentNullException(nameof(target));
+            if (tryParseKey == null) throw new ArgumentNullException(nameof(tryParseKey));
+            if (tryParseValue == null) throw new ArgumentNullException(nameof(tryParseValue));
+
+            if (clearTarget) target.Clear();
+            if (string.IsNullOrWhiteSpace(rawValue)) return;
+
+            ReadOnlySpan<char> remaining = rawValue.AsSpan();
+            bool hasMore;
+            do
+            {
+                ReadOnlySpan<char> item = TakeDelimitedItem(ref remaining, itemSeparator, out hasMore);
+                int separator = item.IndexOf(pairSeparator);
+                if (separator > 0 && separator < item.Length - 1
+                    && tryParseKey(item.Slice(0, separator), out TKey key)
+                    && tryParseValue(item.Slice(separator + 1), out TValue value))
+                {
+                    target[key] = value;
+                }
+            } while (hasMore);
         }
 
         public static void DeserializeDictionary<TKey, TValue>(
@@ -422,33 +669,68 @@ namespace APLFramework.Common.Utils
             IFormatProvider formatProvider = null)
         {
             IFormatProvider provider = formatProvider ?? CultureInfo.InvariantCulture;
-            if (rules != null)
+            if (TrySelectCompactNumberRule(value, rules, out CompactNumberRule rule))
             {
-                double absoluteValue = Math.Abs(value);
-                bool hasMatchedRule = false;
-                CompactNumberRule matchedRule = default;
-                for (int i = 0; i < rules.Count; i++)
-                {
-                    CompactNumberRule rule = rules[i];
-                    if (rule.Threshold > 0d
-                        && rule.Divisor != 0d
-                        && absoluteValue >= rule.Threshold
-                        && (!hasMatchedRule || rule.Threshold > matchedRule.Threshold))
-                    {
-                        hasMatchedRule = true;
-                        matchedRule = rule;
-                    }
-                }
-
-                // 选择满足条件的最大阈值，因此调用方不需要预先对规则排序。
-                if (hasMatchedRule)
-                {
-                    return $"{(value / matchedRule.Divisor).ToString(matchedRule.Format, provider)}{matchedRule.Suffix}";
-                }
+                return (value / rule.Divisor).ToString(rule.Format, provider) + rule.Suffix;
             }
 
             string format = string.IsNullOrWhiteSpace(defaultFormat) ? "0.##" : defaultFormat;
             return value.ToString(format, provider);
+        }
+
+        /// <summary>将数字及单位写入调用方缓冲区。空间不足时返回 false，charsWritten 为 0。</summary>
+        public static bool TryFormatCompactNumber(
+            double value,
+            IReadOnlyList<CompactNumberRule> rules,
+            Span<char> destination,
+            out int charsWritten,
+            string defaultFormat = "0.##",
+            IFormatProvider formatProvider = null)
+        {
+            string suffix = string.Empty;
+            string format = string.IsNullOrWhiteSpace(defaultFormat) ? "0.##" : defaultFormat;
+            if (TrySelectCompactNumberRule(value, rules, out CompactNumberRule rule))
+            {
+                value /= rule.Divisor;
+                suffix = rule.Suffix;
+                format = rule.Format;
+            }
+
+            charsWritten = 0;
+            IFormatProvider provider = formatProvider ?? CultureInfo.InvariantCulture;
+            if (destination.Length < suffix.Length
+                || !value.TryFormat(destination.Slice(0, destination.Length - suffix.Length),
+                    out int numberLength, format.AsSpan(), provider))
+            {
+                return false;
+            }
+
+            suffix.AsSpan().CopyTo(destination.Slice(numberLength));
+            charsWritten = numberLength + suffix.Length;
+            return true;
+        }
+
+        private static bool TrySelectCompactNumberRule(
+            double value, IReadOnlyList<CompactNumberRule> rules, out CompactNumberRule matchedRule)
+        {
+            matchedRule = default;
+            if (rules != null)
+            {
+                double absoluteValue = Math.Abs(value);
+                // 选择满足条件的最大阈值，因此调用方不需要预先对规则排序。
+                for (int i = 0; i < rules.Count; i++)
+                {
+                    CompactNumberRule rule = rules[i];
+                    if (rule.Threshold > matchedRule.Threshold
+                        && rule.Divisor != 0d
+                        && absoluteValue >= rule.Threshold)
+                    {
+                        matchedRule = rule;
+                    }
+                }
+            }
+
+            return matchedRule.Threshold > 0d;
         }
 
         public static DateTime NormalizeUtc(DateTime value)
@@ -475,7 +757,9 @@ namespace APLFramework.Common.Utils
         private float normalScale = 1f;
         private float downScale = 0.9f;
         private float duration = 0.08f;
+#if DOTWEEN
         private Tween tween;
+#endif
         private bool isPointerDown;
         private int pointerId = int.MinValue;
 
@@ -502,17 +786,24 @@ namespace APLFramework.Common.Utils
 
         private void PlayScale(float scale)
         {
+#if DOTWEEN
             KillTween();
             tween = transform.DOScale(Vector3.one * scale, duration).SetEase(Ease.OutQuad);
+#else
+            ULogger.Instance?.LogWarning("[APLFramework]: this function depends on DoTween");
+            transform.localScale = Vector3.one * normalScale;
+#endif
         }
 
         private void KillTween()
         {
+#if DOTWEEN
             if (tween != null)
             {
                 tween.Kill();
                 tween = null;
             }
+#endif
         }
 
         #endregion

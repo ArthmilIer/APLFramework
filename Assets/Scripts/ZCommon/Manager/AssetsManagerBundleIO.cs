@@ -73,12 +73,12 @@ namespace APLFramework.Common.Manager
             ULogger.Instance?.LogError($"[AssetsManager] {operation}失败: {path}\n{detail}");
         }
 
-        private UniTask<string> ReadAllTextAsync(string path)
+        private async UniTask<string> ReadAllTextAsync(string path)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (IsStreamingAssetsPath(path))
             {
-                return ReadWebTextAsync(path);
+                return await ReadWebTextAsync(path);
             }
 #endif
             try
@@ -88,7 +88,7 @@ namespace APLFramework.Common.Manager
                     throw new FileNotFoundException("资源 Manifest 不存在。", path);
                 }
 
-                return UniTask.FromResult(File.ReadAllText(path));
+                return await File.ReadAllTextAsync(path);
             }
             catch (Exception error)
             {
@@ -120,7 +120,7 @@ namespace APLFramework.Common.Manager
         }
 #endif
 
-        private async UniTask<AssetBundle> LoadBundleFromSourceAsync(string path)
+        private async UniTask<AssetBundle> LoadBundleFromSourceAsync(string path, IProgress<float> progress = null)
         {
             try
             {
@@ -128,7 +128,7 @@ namespace APLFramework.Common.Manager
                 if (IsStreamingAssetsPath(path))
                 {
                     using UnityWebRequest request = UnityWebRequestAssetBundle.GetAssetBundle(path);
-                    await request.SendWebRequest().ToUniTask();
+                    await request.SendWebRequest().ToUniTask(progress);
                     if (request.result != UnityWebRequest.Result.Success)
                     {
                         throw new IOException(
@@ -150,7 +150,7 @@ namespace APLFramework.Common.Manager
                 }
 
                 AssetBundleCreateRequest requestAsync = AssetBundle.LoadFromFileAsync(path);
-                await requestAsync.ToUniTask();
+                await requestAsync.ToUniTask(progress);
                 if (requestAsync.assetBundle == null)
                 {
                     throw new InvalidDataException($"Bundle 加载失败: {path}");

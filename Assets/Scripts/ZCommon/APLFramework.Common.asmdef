@@ -23,6 +23,11 @@
             "name": "com.unity.textmeshpro",
             "expression": "",
             "define": "TEXTMESH_PRO_PRESENT"
+        },
+        {
+            "name": "com.demigiant.dotween",
+            "expression": "",
+            "define": "DOTWEEN"
         }
     ],
     "noEngineReferences": false

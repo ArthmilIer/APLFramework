@@ -13,6 +13,29 @@ namespace APLFramework.Common.Manager
     {
         #region Private Function
 
+        private sealed class BundleInitializationProgress : IProgress<float>
+        {
+            private readonly int totalBundles;
+            private int completedBundles;
+            private float requestProgress;
+
+            public BundleInitializationProgress(int totalBundles)
+            {
+                this.totalBundles = totalBundles;
+            }
+
+            // The two manifests are already loaded when the dependency count becomes known.
+            public float Value => (2 + completedBundles + requestProgress) / (2 + totalBundles);
+
+            public void Report(float value) => requestProgress = Mathf.Clamp01(value);
+
+            public void CompleteBundle()
+            {
+                completedBundles++;
+                requestProgress = 0f;
+            }
+        }
+
         private async UniTask InitBundleModeAsync()
         {
             // 先加载 Unity 生成的主 manifest bundle（用于查询依赖关系）。
@@ -26,7 +49,7 @@ namespace APLFramework.Common.Manager
             AssetBundle mainfestBundle = await LoadBundleFromSourceAsync(mainfestBundlePath);
             try
             {
-                bundleManifest = mainfestBundle.LoadAsset<AssetBundleManifest>(CommonDefine.MainfestName);
+                bundleManifest = (AssetBundleManifest)await mainfestBundle.LoadAssetAsync<AssetBundleManifest>(CommonDefine.MainfestName);
             }
             finally
             {
@@ -82,6 +105,14 @@ namespace APLFramework.Common.Manager
             // 预加载 SetUpLevel。
             if (priorityGroups.TryGetValue(BundleLoadPriority.SetUpLevel, out List<BundleManifestEntry> setupEntries))
             {
+                var startupBundles = new HashSet<string>();
+                foreach (BundleManifestEntry entry in setupEntries)
+                {
+                    startupBundles.Add(entry.FullBundleName);
+                    startupBundles.UnionWith(bundleManifest.GetAllDependencies(entry.FullBundleName));
+                }
+
+                bundleInitializationProgress = new BundleInitializationProgress(startupBundles.Count);
                 foreach (BundleManifestEntry entry in setupEntries)
                 {
                     string setupPath = CombineBundlePath(bundleBasePath, entry.FullBundleName);
@@ -91,7 +122,7 @@ namespace APLFramework.Common.Manager
                         throw new FileNotFoundException("预加载 Bundle 不存在。", setupPath);
                     }
 
-                    if (!await EnsureBundleLoadedAsync(entry.FullBundleName))
+                    if (!await EnsureBundleLoadedAsync(entry.FullBundleName, bundleInitializationProgress))
                     {
                         ULogger.Instance?.LogError($"[AssetsManager] 预加载失败: {entry.FullBundleName}");
                         throw new IOException($"预加载失败: {entry.FullBundleName}");
@@ -221,7 +252,9 @@ namespace APLFramework.Common.Manager
 
             if (IsDirectoryRequest(assetPath, entry))
             {
-                T[] directoryAssets = bundle.LoadAllAssets<T>();
+                AssetBundleRequest directoryRequest = bundle.LoadAllAssetsAsync<T>();
+                await directoryRequest.ToUniTask();
+                UnityEngine.Object[] directoryAssets = directoryRequest.allAssets;
                 if (directoryAssets.Length == 0)
                 {
                     ULogger.Instance?.LogError(
@@ -229,7 +262,7 @@ namespace APLFramework.Common.Manager
                     return null;
                 }
 
-                return directoryAssets[0];
+                return directoryAssets[0] as T;
             }
 
             AssetBundleRequest request = bundle.LoadAssetAsync<T>(assetPath);
@@ -254,6 +287,50 @@ namespace APLFramework.Common.Manager
             }
 
             LogAssetLoadFailure(bundle, assetPath, resolvedPath, typeof(T), entry);
+            return null;
+        }
+
+        private async UniTask<T> LoadByFileNameFromBundlesAsync<T>(string directoryPath, string fileName) where T : UnityEngine.Object
+        {
+            string path = FindDiscoveredFile(directoryPath, fileName);
+            if (path != null)
+            {
+                return await LoadFromBundleAsync<T>(path);
+            }
+
+            // A manifest may list a folder instead of individual assets. Open candidate
+            // bundles only when the file was not discovered in a bundle already loaded.
+            foreach (BundleManifestEntry entry in mainfest.Bundles)
+            {
+                if (!IsPathPrefix(entry.AssetPath, directoryPath) || loadedBundles.ContainsKey(entry.FullBundleName))
+                {
+                    continue;
+                }
+
+                if (await EnsureBundleLoadedAsync(entry.FullBundleName))
+                {
+                    path = FindDiscoveredFile(directoryPath, fileName);
+                    if (path != null)
+                    {
+                        return await LoadFromBundleAsync<T>(path);
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private string FindDiscoveredFile(string directoryPath, string fileName)
+        {
+            foreach (KeyValuePair<string, string> asset in discoveredAssetToBundle)
+            {
+                if (asset.Key.AsSpan(asset.Key.LastIndexOf('/') + 1).Equals(fileName.AsSpan(), StringComparison.OrdinalIgnoreCase)
+                    && IsPathPrefix(asset.Key, directoryPath))
+                {
+                    return asset.Key;
+                }
+            }
+
             return null;
         }
 
@@ -332,7 +409,15 @@ namespace APLFramework.Common.Manager
 
                 if (loadedBundles.TryGetValue(entry.FullBundleName, out AssetBundle bundle))
                 {
-                    result.AddRange(bundle.LoadAllAssets<T>());
+                    AssetBundleRequest request = bundle.LoadAllAssetsAsync<T>();
+                    await request.ToUniTask();
+                    foreach (UnityEngine.Object asset in request.allAssets)
+                    {
+                        if (asset is T typedAsset)
+                        {
+                            result.Add(typedAsset);
+                        }
+                    }
                 }
             }
 
@@ -461,7 +546,7 @@ namespace APLFramework.Common.Manager
             return true;
         }
 
-        private async UniTask<bool> EnsureBundleLoadedAsync(string fullBundleName)
+        private async UniTask<bool> EnsureBundleLoadedAsync(string fullBundleName, BundleInitializationProgress startupProgress = null)
         {
             if (loadedBundles.ContainsKey(fullBundleName))
             {
@@ -493,7 +578,7 @@ namespace APLFramework.Common.Manager
                             break;
                         }
 
-                        if (!await EnsureBundleLoadedAsync(dependency))
+                        if (!await EnsureBundleLoadedAsync(dependency, startupProgress))
                         {
                             // 目标包自身被卸载/整体重置时，依赖失败是取消的一部分，不当作依赖损坏。
                             if (!IsLoadInvalidated(globalGeneration, bundleGeneration, fullBundleName))
@@ -516,7 +601,7 @@ namespace APLFramework.Common.Manager
                 else
                 {
                     string path = CombineBundlePath(bundleBasePath, fullBundleName);
-                    AssetBundle bundle = await LoadBundleFromSourceAsync(path);
+                    AssetBundle bundle = await LoadBundleFromSourceAsync(path, startupProgress);
                     if (IsLoadInvalidated(globalGeneration, bundleGeneration, fullBundleName))
                     {
                         bundle.Unload(false);
@@ -529,6 +614,7 @@ namespace APLFramework.Common.Manager
                         loadedBundles[fullBundleName] = bundle;
                         RecordBundleOpen(fullBundleName);
                         DiscoverBundleAssets(bundle, fullBundleName);
+                        startupProgress?.CompleteBundle();
                         success = true;
                     }
                 }

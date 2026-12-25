@@ -1,5 +1,6 @@
 using System;
 using APLFramework.Common.Event;
+using APLFramework.Common.Helper;
 using APLFramework.Common.Utils;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
@@ -58,6 +59,10 @@ namespace APLFramework.Common.Manager
             {
                 gameObject.AddMissingComponent<UpdateManager>();
             }
+
+            //Android通信
+            var helper = AndroidCallHelper.Instance;
+            helper.Intialized();
 
             // 资源或配置失败后保留已有事件驱动，重试不会重复初始化事件系统。
             if (!UniEvent.IsInitialized)

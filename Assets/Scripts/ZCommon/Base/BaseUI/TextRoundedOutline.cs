@@ -1,5 +1,5 @@
-using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Pool;
 using UnityEngine.UI;
 
 namespace APLFramework.Common.UI
@@ -79,7 +79,7 @@ namespace APLFramework.Common.UI
                 return;
             }
 
-            List<UIVertex> source = new(vh.currentVertCount);
+            using var sourceLease = ListPool<UIVertex>.Get(out var source);
             vh.GetUIVertexStream(source);
             if (source.Count == 0)
             {
@@ -87,7 +87,12 @@ namespace APLFramework.Common.UI
             }
 
             int count = Mathf.Clamp(directions, 4, 32);
-            List<UIVertex> result = new(source.Count * (count + 1));
+            using var resultLease = ListPool<UIVertex>.Get(out var result);
+            int requiredVertices = source.Count * (count + 1);
+            if (result.Capacity < requiredVertices)
+            {
+                result.Capacity = requiredVertices;
+            }
 
             // 先写入描边副本，原网格最后写入，保证正文盖在描边之上。
             for (int directionIndex = 0; directionIndex < count; directionIndex++)

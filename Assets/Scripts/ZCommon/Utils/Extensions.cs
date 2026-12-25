@@ -13,6 +13,12 @@ namespace APLFramework.Common.Utils
             }
         }
 
+        public static void _SetActive<T>(this T obj, bool active) where T : Component
+        {
+            if (obj == null) return;
+            _SetActive(obj.gameObject, active);
+        }
+
         public static void AddMissingComponent<T>(this GameObject gameObject) where T : Component
         {
             if (gameObject == null || gameObject.TryGetComponent(out T _)) return;

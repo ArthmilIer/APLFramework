@@ -1,4 +1,3 @@
-#if UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -41,33 +40,33 @@ namespace APLFramework.Common.DebugTools
 
         #region Lifecycle
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        private static void EnsureShortcutListener()
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void ApplyStartupDefaults()
         {
-            if (FindObjectOfType<RuntimeLogShortcutListener>(true) != null)
+#if UNITY_EDITOR
+            SetCaptureEnabled(true);
+#elif !JENKINS_ANDROID_RELEASE
+#if !JENKINS_ANDROID_DEBUG
+            if (!Debug.isDebugBuild)
             {
                 return;
             }
-
-            var listener = new GameObject("[RuntimeLogShortcut]");
-            DontDestroyOnLoad(listener);
-            listener.AddComponent<RuntimeLogShortcutListener>();
+#endif
+            SetCaptureEnabled(true);
+            OpenFloatingBall();
+#endif
         }
 
         private void OnDisable()
         {
-            if (subscribed)
-            {
-                Application.logMessageReceivedThreaded -= buffer.Receive;
-                subscribed = false;
-            }
-            buffer.SetState(false, false);
+            buffer.SetState(subscribed, false);
             gesture = Gesture.None;
             if (GUIUtility.hotControl == control) { GUIUtility.hotControl = 0; }
         }
 
         private void OnDestroy()
         {
+            UpdateCapture(false);
             if (disk != null) { Destroy(disk); }
             if (panelTexture != null) { Destroy(panelTexture); }
             if (instance == this) { instance = null; }
@@ -183,7 +182,26 @@ namespace APLFramework.Common.DebugTools
         {
             compact = small;
             gesture = Gesture.None;
-            buffer.SetState(true, small);
+            buffer.SetState(subscribed, small);
+        }
+
+        private void UpdateCapture(bool enabled)
+        {
+            if (subscribed == enabled)
+            {
+                return;
+            }
+
+            subscribed = enabled;
+            buffer.SetState(enabled, enabled && compact && isActiveAndEnabled);
+            if (enabled)
+            {
+                Application.logMessageReceivedThreaded += buffer.Receive;
+            }
+            else
+            {
+                Application.logMessageReceivedThreaded -= buffer.Receive;
+            }
         }
 
         private Rect Bounds()
@@ -371,9 +389,79 @@ namespace APLFramework.Common.DebugTools
 
         #region Public Function
 
-        public static void Open()
+        public static bool IsOpen => instance != null && instance.gameObject.activeSelf;
+
+        public static bool IsCompact => instance != null && instance.gameObject.activeSelf && instance.compact;
+
+        public static bool IsCaptureEnabled => instance != null && instance.subscribed;
+
+        /// <summary>控制控制台日志订阅，独立于面板和悬浮球的显示状态。</summary>
+        public static void SetCaptureEnabled(bool enabled)
         {
             if (!Application.isPlaying) { return; }
+            if (enabled) { EnsureInstance(); }
+            if (instance != null) { instance.UpdateCapture(enabled); }
+        }
+
+        /// <summary>
+        /// 返回当前日志台（展开面板或紧凑悬浮球）在 Unity 屏幕坐标系（左下角为原点）下的占用矩形，供世界输入防点穿判定。
+        /// </summary>
+        public static Rect GetScreenTouchRect()
+        {
+            if (!IsOpen)
+            {
+                return Rect.zero;
+            }
+
+            Rect guiRect = instance.Bounds();
+            return new Rect(guiRect.x, Screen.height - guiRect.yMax, guiRect.width, guiRect.height);
+        }
+
+        /// <summary>
+        /// 判断 Unity 屏幕坐标（左下角为原点）是否落在日志台或悬浮球的实际触控区域内。
+        /// </summary>
+        public static bool ContainsScreenPoint(Vector2 screenPosition)
+        {
+            if (!IsOpen)
+            {
+                return false;
+            }
+
+            Vector2 guiPos = new Vector2(screenPosition.x, Screen.height - screenPosition.y);
+            return instance.Bounds().Contains(guiPos);
+        }
+
+        public static void Open()
+        {
+            OpenInternal(false);
+        }
+
+        /// <summary>
+        /// 以紧凑悬浮球形态打开日志控制台（默认供线上开发者面板调用，点击悬浮球可展开详情）。
+        /// </summary>
+        public static void OpenFloatingBall()
+        {
+            OpenInternal(true);
+        }
+
+        public static void Close()
+        {
+            if (instance != null && instance.gameObject.activeSelf)
+            {
+                instance.gameObject.SetActive(false);
+            }
+        }
+
+        private static void OpenInternal(bool startCompact)
+        {
+            if (!Application.isPlaying) { return; }
+            EnsureInstance();
+            instance.gameObject.SetActive(true);
+            instance.SetMode(startCompact);
+        }
+
+        private static void EnsureInstance()
+        {
             if (instance == null)
             {
                 // 脚本热重载后静态字段会清空，但 DontDestroyOnLoad 根仍可能存在。
@@ -384,18 +472,12 @@ namespace APLFramework.Common.DebugTools
                 var root = new GameObject("运行时日志控制台");
                 DontDestroyOnLoad(root);
                 instance = root.AddComponent<RuntimeLogConsole>();
-            }
-            instance.gameObject.SetActive(true);
-            instance.SetMode(false);
-            if (!instance.subscribed)
-            {
-                Application.logMessageReceivedThreaded += instance.buffer.Receive;
-                instance.subscribed = true;
+                root.SetActive(false);
             }
         }
 
         /// <summary>
-        /// 快捷键切换：关闭时打开，悬浮球时展开，展开时关闭。
+        /// 显示状态切换：关闭时打开，悬浮球时展开，展开时关闭。
         /// </summary>
         public static void Toggle()
         {
@@ -418,32 +500,4 @@ namespace APLFramework.Common.DebugTools
         #endregion
     }
 
-    /// <summary>
-    /// Game 视图内的快捷键监听器。仅在 #if UNITY_EDITOR 下编译，
-    /// 在 Play Mode 中通过 OnGUI 接收 Game 视图按键，不依赖 Editor 窗口焦点。
-    /// </summary>
-    public sealed class RuntimeLogShortcutListener : MonoBehaviour
-    {
-        #region Lifecycle
-
-        private void OnGUI()
-        {
-            if (!Application.isPlaying)
-            {
-                return;
-            }
-
-            UnityEngine.Event current = UnityEngine.Event.current;
-            if (current.type == EventType.KeyDown
-                && current.keyCode == KeyCode.F2
-                && current.shift)
-            {
-                current.Use();
-                RuntimeLogConsole.Toggle();
-            }
-        }
-
-        #endregion
-    }
 }
-#endif
