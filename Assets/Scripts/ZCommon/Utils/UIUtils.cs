@@ -8,7 +8,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Text;
+#if TEXTMESH_PRO_PRESENT
 using TMPro;
+#endif
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -211,10 +213,12 @@ namespace APLFramework.Common.Utils
             {
                 (obj as Image).color = color;
             }
+#if TEXTMESH_PRO_PRESENT
             if (obj as TextMeshPro)
             {
                 (obj as TextMeshPro).color = color;
             }
+#endif
         }
 
         public static void _SetAlpha<T>(this T obj, float alpha) where T : UnityEngine.Object
@@ -229,10 +233,12 @@ namespace APLFramework.Common.Utils
             {
                 (obj as Image).color = new UnityEngine.Color((obj as Image).color.r, (obj as Image).color.g, (obj as Image).color.b, alpha);
             }
+#if TEXTMESH_PRO_PRESENT
             if (obj as TextMeshPro)
             {
                 (obj as TextMeshPro).color = new UnityEngine.Color((obj as TextMeshPro).color.r, (obj as TextMeshPro).color.g, (obj as TextMeshPro).color.b, alpha);
             }
+#endif
         }
 
         public static void _SetIcon(this Image image, string iconName)

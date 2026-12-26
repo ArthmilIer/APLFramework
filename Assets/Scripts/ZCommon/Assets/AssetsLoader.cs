@@ -1,6 +1,8 @@
 ﻿using APLFramework.Common.Manager;
 using APLFramework.Common.Utils;
+#if UNITASK_2_0_OR_NEWER
 using Cysharp.Threading.Tasks;
+#endif
 using System.Collections.Generic;
 using System;
 using UnityEngine;
@@ -44,6 +46,7 @@ namespace APLFramework.Common.Assets
             return AssetsManager.Instance.Load<T>(asset.name.ToLower());
         }
 
+#if UNITASK_2_0_OR_NEWER
         /// <summary>
         /// 异步加载资源（所有优先级均可）
         /// </summary>
@@ -59,6 +62,7 @@ namespace APLFramework.Common.Assets
         {
             return await AssetsManager.Instance.LoadAsync<T>(asset.name.ToLower());
         }
+#endif
 
         /// <summary>
         /// 加载目录下所有指定类型资源
@@ -68,6 +72,7 @@ namespace APLFramework.Common.Assets
             return AssetsManager.Instance.LoadAll<T>(directoryPath);
         }
 
+#if UNITASK_2_0_OR_NEWER
         /// <summary>
         /// 异步加载目录下所有指定类型资源
         /// </summary>
@@ -75,6 +80,7 @@ namespace APLFramework.Common.Assets
         {
             return await AssetsManager.Instance.LoadAllAsync<T>(directoryPath);
         }
+#endif
 
         /// <summary>
         /// 卸载指定资源并决定是否卸载已加载资源

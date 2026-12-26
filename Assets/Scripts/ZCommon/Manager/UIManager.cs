@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using APLFramework.Common.Define;
 using APLFramework.Common.UI;
 using APLFramework.Common.Utils;
+#if UNITASK_2_0_OR_NEWER
 using Cysharp.Threading.Tasks;
+#endif
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -17,16 +19,20 @@ namespace APLFramework.Common.Manager
     {
         #region Variable
 
+#if UNITASK_2_0_OR_NEWER
         private sealed class PendingCreation
         {
             public long Version;
             public Scene Scene;
             public readonly SharedTask<BaseUI> Completion = new();
         }
+#endif
 
         private readonly Dictionary<Type, BaseUI> instances = new();
         private readonly Dictionary<Type, long> requests = new();
+#if UNITASK_2_0_OR_NEWER
         private readonly Dictionary<Type, PendingCreation> creations = new();
+#endif
         private readonly Dictionary<BaseUI, int> owners = new();
         private readonly Dictionary<EnumSettings.UILayerSetting, List<BaseUI>> layers = new();
         private readonly Dictionary<EnumSettings.UILayerSetting, Canvas> canvases = new();
@@ -163,6 +169,7 @@ namespace APLFramework.Common.Manager
             }
         }
 
+#if UNITASK_2_0_OR_NEWER
         private async UniTask<GameObject> OpenAsync<T>(EnumSettings.UILayerSetting? layer) where T : BaseUI
         {
             Init();
@@ -268,6 +275,7 @@ namespace APLFramework.Common.Manager
             root != null && storage != null
             && creations.TryGetValue(type, out var current) && ReferenceEquals(current, pending)
             && IsCurrentRequest(type, pending.Version, pending.Scene);
+#endif
 
         private bool IsCurrentRequest(Type type, long version, Scene scene) =>
             scene.isLoaded && requests.TryGetValue(type, out long current) && current == version;
@@ -317,12 +325,15 @@ namespace APLFramework.Common.Manager
                     canvases[layer] = canvas;
                     layers[layer] = new List<BaseUI>();
                 }
+#if UNITASK_2_0_OR_NEWER
                 // 根节点和画布已就绪后再唤醒旧创建请求，避免等待者在 Init 中途重入。
                 foreach (var pending in creations.Values)
                 {
                     pending.Completion.SetResult(null);
                 }
                 creations.Clear();
+#endif
+
                 SceneManager.sceneLoaded -= OnSceneLoaded;
                 SceneManager.sceneLoaded += OnSceneLoaded;
                 SceneManager.sceneUnloaded -= OnSceneUnloaded;
@@ -331,11 +342,13 @@ namespace APLFramework.Common.Manager
             }
             catch
             {
+#if UNITASK_2_0_OR_NEWER
                 foreach (var pending in creations.Values)
                 {
                     pending.Completion.SetResult(null);
                 }
                 creations.Clear();
+#endif
                 SceneManager.sceneLoaded -= OnSceneLoaded;
                 SceneManager.sceneUnloaded -= OnSceneUnloaded;
                 if (root != null)
@@ -390,14 +403,23 @@ namespace APLFramework.Common.Manager
 
         public void OpenUI<T>() where T : BaseUI
         {
+#if UNITASK_2_0_OR_NEWER
             OpenAsync<T>(null).Forget();
+#else
+            Debug.LogWarning("[APLFramework] 打开 UI 需要安装 UniTask。");
+#endif
         }
 
         public void OpenUI<T>(EnumSettings.UILayerSetting uiLayer) where T : BaseUI
         {
+#if UNITASK_2_0_OR_NEWER
             OpenAsync<T>(uiLayer).Forget();
+#else
+            Debug.LogWarning("[APLFramework] 打开 UI 需要安装 UniTask。");
+#endif
         }
 
+#if UNITASK_2_0_OR_NEWER
         public UniTask<GameObject> AsyncOpenUI<T>() where T : BaseUI
         {
             return OpenAsync<T>(null);
@@ -407,6 +429,7 @@ namespace APLFramework.Common.Manager
         {
             return OpenAsync<T>(uiLayer);
         }
+#endif
 
         public T GetUI<T>() where T : BaseUI
         {

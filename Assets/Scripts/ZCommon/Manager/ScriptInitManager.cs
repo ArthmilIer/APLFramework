@@ -2,7 +2,9 @@ using System;
 using APLFramework.Common.Event;
 using APLFramework.Common.Helper;
 using APLFramework.Common.Utils;
+#if UNITASK_2_0_OR_NEWER
 using Cysharp.Threading.Tasks;
+#endif
 using UnityEngine;
 
 namespace APLFramework.Common.Manager
@@ -14,8 +16,10 @@ namespace APLFramework.Common.Manager
     {
         #region Variable
 
+#if UNITASK_2_0_OR_NEWER
         private static bool runtimeInitializing;
         private static SharedTask initializationOperation;
+#endif
 
         public static bool IsInitialized { get; private set; }
 
@@ -33,6 +37,7 @@ namespace APLFramework.Common.Manager
 
         #region Private Function
 
+#if UNITASK_2_0_OR_NEWER
         private async UniTaskVoid RunCommonManagerInitAsync(SharedTask operation)
         {
             try
@@ -73,6 +78,7 @@ namespace APLFramework.Common.Manager
             await AssetsManager.Instance.InitAsync();
             ConfigManager.Instance.Init();
         }
+#endif
 
         #endregion
 
@@ -80,9 +86,24 @@ namespace APLFramework.Common.Manager
 
         public void OnScriptsInit()
         {
+#if UNITASK_2_0_OR_NEWER
             InitializeAsync().Forget();
+#else
+            // 不依赖 UniTask 的基础服务仍可启动；资源和配置初始化需要安装 UniTask。
+            if (UpdateManager.Instance == null)
+            {
+                gameObject.AddMissingComponent<UpdateManager>();
+            }
+            AndroidCallHelper.Instance.Intialized();
+            if (!UniEvent.IsInitialized)
+            {
+                UniEvent.Initialize();
+            }
+            Debug.LogWarning("[APLFramework] 未安装 UniTask，已跳过资源和配置的异步初始化。");
+#endif
         }
 
+#if UNITASK_2_0_OR_NEWER
         public UniTask InitializeAsync()
         {
             if (IsInitialized)
@@ -100,6 +121,7 @@ namespace APLFramework.Common.Manager
 
             return operation.WaitAsync();
         }
+#endif
 
         public void OnUpdateInit()
         {

@@ -1,7 +1,9 @@
 using System;
 using System.IO;
 using APLFramework.Common.Utils;
+#if UNITASK_2_0_OR_NEWER
 using Cysharp.Threading.Tasks;
+#endif
 using UnityEngine;
 using UnityEngine.Networking;
 
@@ -73,6 +75,7 @@ namespace APLFramework.Common.Manager
             ULogger.Instance?.LogError($"[AssetsManager] {operation}失败: {path}\n{detail}");
         }
 
+#if UNITASK_2_0_OR_NEWER
         private async UniTask<string> ReadAllTextAsync(string path)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -96,8 +99,10 @@ namespace APLFramework.Common.Manager
                 throw;
             }
         }
+#endif
 
 #if UNITY_ANDROID && !UNITY_EDITOR
+#if UNITASK_2_0_OR_NEWER
         private async UniTask<string> ReadWebTextAsync(string path)
         {
             try
@@ -120,6 +125,9 @@ namespace APLFramework.Common.Manager
         }
 #endif
 
+#endif
+
+#if UNITASK_2_0_OR_NEWER
         private async UniTask<AssetBundle> LoadBundleFromSourceAsync(string path, IProgress<float> progress = null)
         {
             try
@@ -164,6 +172,7 @@ namespace APLFramework.Common.Manager
                 throw;
             }
         }
+#endif
 
         #endregion
     }

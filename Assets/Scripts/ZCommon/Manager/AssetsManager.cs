@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using APLFramework.Common.Define;
 using APLFramework.Common.Utils;
+#if UNITASK_2_0_OR_NEWER
 using Cysharp.Threading.Tasks;
+#endif
 using UnityEngine;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -24,8 +26,11 @@ namespace APLFramework.Common.Manager
 
         private string bundleBasePath;
         private bool initialized;
+#if UNITASK_2_0_OR_NEWER
         private bool initializing;
         private SharedTask initializationOperation;
+#endif
+
         private BundleInitializationProgress bundleInitializationProgress;
 
         /// <summary>
@@ -46,7 +51,9 @@ namespace APLFramework.Common.Manager
         private readonly Dictionary<string, AssetBundle> loadedBundles = new();
 
         // FullBundleName -> 在途加载。多个调用方共享同一次加载，但各自持有等待任务。
+#if UNITASK_2_0_OR_NEWER
         private readonly Dictionary<string, SharedTask<bool>> loadingBundles = new();
+#endif
 
         // 按优先级分组
         private readonly Dictionary<BundleLoadPriority, List<BundleManifestEntry>> priorityGroups = new();
@@ -86,6 +93,7 @@ namespace APLFramework.Common.Manager
 
         #region Private Function
 
+#if UNITASK_2_0_OR_NEWER
         private async UniTaskVoid RunInitializeAsync(SharedTask operation, string overrideBundlePath)
         {
             try
@@ -119,6 +127,7 @@ namespace APLFramework.Common.Manager
             initialized = true;
             ULogger.Instance?.LogInfo($"[AssetsManager] 初始化完成, 模式: {CurrentLoadMode}");
         }
+#endif
 
         private string ResolveBundleBasePath(string overridePath)
         {
@@ -232,8 +241,10 @@ namespace APLFramework.Common.Manager
             EditorPrefs.SetString(CommonPrefs.EditorBundlePathKey, path);
         }
 
+
 #endif
 
+#if UNITASK_2_0_OR_NEWER
         public UniTask InitAsync(string overrideBundlePath = null)
         {
             if (initialized)
@@ -251,6 +262,7 @@ namespace APLFramework.Common.Manager
 
             return operation.WaitAsync();
         }
+#endif
 
         internal void ResetInitialization()
         {
@@ -258,7 +270,9 @@ namespace APLFramework.Common.Manager
             initialized = false;
             bundleInitializationProgress = null;
             globalLoadGeneration++;
+#if UNITASK_2_0_OR_NEWER
             loadingBundles.Clear();
+#endif
             bundleGenerations.Clear();
             bundleLoadCounts.Clear();
             UnloadAll();
@@ -291,6 +305,7 @@ namespace APLFramework.Common.Manager
             return LoadFromBundle<T>(assetPath);
         }
 
+#if UNITASK_2_0_OR_NEWER
         /// <summary>
         /// 异步加载（支持按需加载 Normal/Low 级 bundle）
         /// </summary>
@@ -335,6 +350,7 @@ namespace APLFramework.Common.Manager
 
             return await LoadByFileNameFromBundlesAsync<T>(directoryPath, fileName);
         }
+#endif
 
         /// <summary>
         /// 加载目录/bundle 下所有指定类型的资源
@@ -355,6 +371,7 @@ namespace APLFramework.Common.Manager
             return LoadAllFromBundles<T>(directoryPath);
         }
 
+#if UNITASK_2_0_OR_NEWER
         public async UniTask<T[]> LoadAllAsync<T>(string directoryPath) where T : UnityEngine.Object
         {
             if (!initialized)
@@ -370,6 +387,7 @@ namespace APLFramework.Common.Manager
 
             return await LoadAllFromBundlesAsync<T>(directoryPath);
         }
+#endif
 
         /// <summary>
         /// 卸载指定资源对应的 bundle（主要用于 LowLevel）
@@ -383,7 +401,9 @@ namespace APLFramework.Common.Manager
             }
 
             IncrementBundleGeneration(entry.FullBundleName);
+#if UNITASK_2_0_OR_NEWER
             loadingBundles.Remove(entry.FullBundleName);
+#endif
             if (loadedBundles.TryGetValue(entry.FullBundleName, out AssetBundle bundle))
             {
                 bundle.Unload(unloadAllLoadedObjects);
@@ -399,7 +419,9 @@ namespace APLFramework.Common.Manager
         public void UnloadAll(bool unloadAllLoadedObjects = true)
         {
             globalLoadGeneration++;
+#if UNITASK_2_0_OR_NEWER
             loadingBundles.Clear();
+#endif
             bundleGenerations.Clear();
             foreach (KeyValuePair<string, AssetBundle> pair in loadedBundles)
             {

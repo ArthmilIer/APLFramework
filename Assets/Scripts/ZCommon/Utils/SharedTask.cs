@@ -1,3 +1,4 @@
+#if UNITASK_2_0_OR_NEWER
 using System;
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
@@ -137,3 +138,5 @@ namespace APLFramework.Common.Utils
         #endregion
     }
 }
+
+#endif

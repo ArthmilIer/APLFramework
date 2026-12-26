@@ -4,7 +4,9 @@ using System.IO;
 using System.Runtime.ExceptionServices;
 using APLFramework.Common.Define;
 using APLFramework.Common.Utils;
+#if UNITASK_2_0_OR_NEWER
 using Cysharp.Threading.Tasks;
+#endif
 using UnityEngine;
 
 namespace APLFramework.Common.Manager
@@ -36,6 +38,7 @@ namespace APLFramework.Common.Manager
             }
         }
 
+#if UNITASK_2_0_OR_NEWER
         private async UniTask InitBundleModeAsync()
         {
             // 先加载 Unity 生成的主 manifest bundle（用于查询依赖关系）。
@@ -152,6 +155,7 @@ namespace APLFramework.Common.Manager
             ULogger.Instance?.LogInfo(
                 $"[AssetsManager] AB 模式就绪 - SetUp:{setupCount}, Normal:{normalCount}, Low:{lowCount}");
         }
+#endif
 
         private string GetMainfestBundleName()
         {
@@ -231,6 +235,7 @@ namespace APLFramework.Common.Manager
             return null;
         }
 
+#if UNITASK_2_0_OR_NEWER
         private async UniTask<T> LoadFromBundleAsync<T>(string assetPath) where T : UnityEngine.Object
         {
             BundleManifestEntry entry = FindEntry(assetPath);
@@ -319,6 +324,7 @@ namespace APLFramework.Common.Manager
 
             return null;
         }
+#endif
 
         private string FindDiscoveredFile(string directoryPath, string fileName)
         {
@@ -386,6 +392,7 @@ namespace APLFramework.Common.Manager
             return result.ToArray();
         }
 
+#if UNITASK_2_0_OR_NEWER
         private async UniTask<T[]> LoadAllFromBundlesAsync<T>(string directoryPath) where T : UnityEngine.Object
         {
             List<T> result = new();
@@ -423,6 +430,7 @@ namespace APLFramework.Common.Manager
 
             return result.ToArray();
         }
+#endif
 
         /// <summary>
         /// 查找 Manifest 条目：精确匹配 → 已发现资源 → 路径前缀 → 短名称。
@@ -501,12 +509,14 @@ namespace APLFramework.Common.Manager
                 return true;
             }
 
+#if UNITASK_2_0_OR_NEWER
             if (loadingBundles.ContainsKey(fullBundleName))
             {
                 ULogger.Instance?.LogError(
                     $"[AssetsManager] Bundle 正在异步加载，同步入口不可用: {fullBundleName}");
                 return false;
             }
+#endif
 
             string path = CombineBundlePath(bundleBasePath, fullBundleName);
             if (RequiresWebRequest && IsStreamingAssetsPath(path))
@@ -546,6 +556,7 @@ namespace APLFramework.Common.Manager
             return true;
         }
 
+#if UNITASK_2_0_OR_NEWER
         private async UniTask<bool> EnsureBundleLoadedAsync(string fullBundleName, BundleInitializationProgress startupProgress = null)
         {
             if (loadedBundles.ContainsKey(fullBundleName))
@@ -648,6 +659,7 @@ namespace APLFramework.Common.Manager
 
             return success;
         }
+#endif
 
         /// <summary>
         /// 加载 bundle 后，提取其中所有实际资源路径加入发现表。
